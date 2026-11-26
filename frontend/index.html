@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Clicky Overlay</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+      }
+
+      html,
+      body {
+        width: 100vw;
+        height: 100vh;
+        background: transparent;
+        overflow: hidden;
+        cursor: none; /* Hide OS cursor so Clicky leads */
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      /* Minimal placeholder for "Clicky" — customize your design here */
+      #clicky-box {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 280px;
+        height: 180px;
+        border: 2px solid #00f0ff;
+        background: rgba(0, 240, 255, 0.06);
+        pointer-events: none;
+        transform: translate3d(0, 0, 0);
+        will-change: transform, width, height;
+      }
+
+      #coords-hud {
+        position: fixed;
+        top: -26px;
+        left: -2px;
+        background: rgba(15, 15, 20, 0.88);
+        color: #00f0ff;
+        font-size: 11px;
+        padding: 2px 6px;
+        border-radius: 3px;
+        white-space: nowrap;
+      }
+
+      /* Brief flash when hiding overlay during screenshot */
+      body.capturing #clicky-box {
+        opacity: 0 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="clicky-box">
+      <div id="coords-hud">X: 0 | Y: 0 (280×180)</div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
