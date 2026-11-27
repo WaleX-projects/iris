@@ -1,5 +1,5 @@
 mod audio;
-
+mod net;
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
@@ -54,7 +54,11 @@ pub fn run() {
                                 return; // already holding, this is just auto-repeat
                             }
                             let _ = app.emit("talk-start", ());
-                            audio::start("/tmp/iris-audio.wav");
+                            
+                            let app2 = app.clone();
+                            audio::start("/tmp/iris-audio.wav", move || net::send_turn(app2));
+
+
                             std::thread::spawn(|| {
                                 if let Ok(monitors) = xcap::Monitor::all() {
                                     let m = monitors

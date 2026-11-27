@@ -9,12 +9,12 @@ const ROTATE = false; // set to true to turn the rotate/stretch effect back on
 export default function App() {
   const buddy = useRef<HTMLDivElement>(null);
   const target = useRef({ x: 0, y: 0 });
-
+  const holdUntil = useRef(0); // while now < this, a pointer target overrides the cursor
   useEffect(() => {
     const unlisten = listen<{ x: number; y: number }>("cursor", (e) => {
-      target.current = { x: e.payload.x + OFFSET.x, y: e.payload.y + OFFSET.y };
-    });
-
+  if (Date.now() < holdUntil.current) return;
+  target.current = { x: e.payload.x + OFFSET.x, y: e.payload.y + OFFSET.y };
+});
     const u1 = listen("talk-start", () => {
       console.log("talk-start");
       buddy.current?.classList.add("listening");
@@ -23,7 +23,10 @@ export default function App() {
       console.log("talk-stop");
       buddy.current?.classList.remove("listening");
     });
-
+const u3 = listen<{ x: number; y: number; label: string }>("point", (e) => {
+  holdUntil.current = Date.now() + 4000; // stay on the target for 4s
+  target.current = { x: e.payload.x, y: e.payload.y };
+});
     // Spring state
     const pos = { x: 0, y: 0 };
     const vel = { x: 0, y: 0 };
@@ -63,6 +66,7 @@ export default function App() {
       unlisten.then((f) => f());
       u1.then((f) => f());
       u2.then((f) => f());
+      u3.then((f) => f());
     };
   }, []);
 

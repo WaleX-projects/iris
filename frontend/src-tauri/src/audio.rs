@@ -7,12 +7,14 @@ use std::{thread, time::Duration};
 
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
-pub fn start(path: &'static str) {
+pub fn start<F>(path: &'static str, on_done: F)
+where
+    F: FnOnce() + Send + 'static,
+{
     RECORDING.store(true, Ordering::SeqCst);
-    thread::spawn(move || {
-        if let Err(e) = record(path) {
-            println!("audio error: {e}");
-        }
+    thread::spawn(move || match record(path) {
+        Ok(_) => on_done(),
+        Err(e) => println!("audio error: {e}"),
     });
 }
 
