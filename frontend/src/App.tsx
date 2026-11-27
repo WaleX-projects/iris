@@ -4,6 +4,7 @@ import "./App.css";
 
 const REST_ANGLE = -35; // degrees, the tilt when the buddy is idle
 const OFFSET = { x: 22, y: 22 }; // how far it sits from your real cursor
+const ROTATE = false; // set to true to turn the rotate/stretch effect back on
 
 export default function App() {
   const buddy = useRef<HTMLDivElement>(null);
@@ -14,6 +15,15 @@ export default function App() {
       target.current = { x: e.payload.x + OFFSET.x, y: e.payload.y + OFFSET.y };
     });
 
+    const u1 = listen("talk-start", () => {
+      console.log("talk-start");
+      buddy.current?.classList.add("listening");
+    });
+    const u2 = listen("talk-stop", () => {
+      console.log("talk-stop");
+      buddy.current?.classList.remove("listening");
+    });
+
     // Spring state
     const pos = { x: 0, y: 0 };
     const vel = { x: 0, y: 0 };
@@ -21,7 +31,6 @@ export default function App() {
     let raf = 0;
 
     const tick = () => {
-      // Spring toward the target
       const stiffness = 0.22;
       const damping = 0.68;
       vel.x = (vel.x + (target.current.x - pos.x) * stiffness) * damping;
@@ -29,23 +38,22 @@ export default function App() {
       pos.x += vel.x;
       pos.y += vel.y;
 
-      // Rotate toward the direction of travel; ease back to rest when still
-      const speed = Math.hypot(vel.x, vel.y);
-      let goal = REST_ANGLE;
-      if (speed > 1.2) {
-        goal = (Math.atan2(vel.y, vel.x) * 180) / Math.PI + 90; // triangle points up at 0deg
-      }
-      let diff = ((goal - angle + 540) % 360) - 180; // shortest way around
-      angle += diff * 0.18;
+      let transform = `translate(${pos.x}px, ${pos.y}px)`;
 
-      const stretch = 1 + Math.min(speed / 60, 0.25); // slight stretch when fast
+      if (ROTATE) {
+        const speed = Math.hypot(vel.x, vel.y);
+        let goal = REST_ANGLE;
+        if (speed > 1.2) {
+          goal = (Math.atan2(vel.y, vel.x) * 180) / Math.PI + 90;
+        }
+        const diff = ((goal - angle + 540) % 360) - 180;
+        angle += diff * 0.18;
+        const stretch = 1 + Math.min(speed / 60, 0.25);
+        transform += ` rotate(${angle}deg) scale(1, ${stretch})`;
+      }
 
       const el = buddy.current;
-      if (el) {
-        el.style.transform =
-          `translate(${pos.x}px, ${pos.y}px)`;
-          //rotate(${angle}deg) scale(1, ${stretch})`;
-      }
+      if (el) el.style.transform = transform;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -53,6 +61,8 @@ export default function App() {
     return () => {
       cancelAnimationFrame(raf);
       unlisten.then((f) => f());
+      u1.then((f) => f());
+      u2.then((f) => f());
     };
   }, []);
 

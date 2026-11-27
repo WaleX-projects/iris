@@ -16,3 +16,20 @@ html, body, #root {
   will-change: transform;
   filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.75));
 }
+
+.buddy svg {
+  transition: transform 150ms ease;
+}
+
+.buddy.listening svg {
+  animation: pulse 0.9s ease-in-out infinite;
+}
+
+.buddy.listening path {
+  fill: #22d3ee;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.35); }
+}

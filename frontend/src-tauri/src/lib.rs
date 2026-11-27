@@ -1,6 +1,12 @@
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+static HELD: AtomicBool = AtomicBool::new(false);
+static GEN: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, serde::Serialize)]
 struct CursorPos {
     x: f64,
@@ -25,11 +31,65 @@ pub fn run() {
                 ) {
                     let x = (cursor.x - origin.x as f64) / scale;
                     let y = (cursor.y - origin.y as f64) / scale;
-                    println!("cursor {x} {y}");
+                    //println!("cursor {x} {y}");
                     let _ = window.emit("cursor", CursorPos { x, y });
                 }
                 thread::sleep(Duration::from_millis(16));
             });
+            let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyZ);
+            let check = shortcut.clone();
+
+            app.handle().plugin(
+                tauri_plugin_global_shortcut::Builder::new()
+                    .with_handler(move |app, sc, event| {
+                        if sc != &check {
+                            return;
+                        }
+                        match event.state() {
+                        ShortcutState::Pressed => {
+                            GEN.fetch_add(1, Ordering::SeqCst); // cancels any pending "release"
+                            if HELD.swap(true, Ordering::SeqCst) {
+                                return; // already holding, this is just auto-repeat
+                            }
+                            let _ = app.emit("talk-start", ());
+                            std::thread::spawn(|| {
+                                if let Ok(monitors) = xcap::Monitor::all() {
+                                    let m = monitors
+                                        .iter()
+                                        .find(|m| m.is_primary().unwrap_or(false))
+                                        .or(monitors.first());
+                                    if let Some(m) = m {
+                                        if let Ok(img) = m.capture_image() {
+                                            let _ = img.save("/tmp/iris-shot.png");
+                                            println!("screenshot saved");
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                        ShortcutState::Released => {
+                            let g = GEN.load(Ordering::SeqCst);
+                            let app = app.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(150));
+                                // only a real release if no new press came in during the wait
+                                if GEN.load(Ordering::SeqCst) == g {
+                                    HELD.store(false, Ordering::SeqCst);
+                                    let _ = app.emit("talk-stop", ());
+                                }
+                            });
+                        }
+                    }
+                    })
+                    .build(),
+            )?;
+
+            
+
+            match app.global_shortcut().register(shortcut) {
+    Ok(_) => println!("hotkey registered: Alt+Z"),
+    Err(e) => println!("hotkey FAILED: {e}"),
+}
 
             Ok(())
         })
