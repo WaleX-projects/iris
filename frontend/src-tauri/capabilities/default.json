@@ -1,8 +1,7 @@
 {
+  "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["overlay", "panel"],
-  "permissions": [
-    "core:default",
-    "core:window:allow-start-dragging"
-  ]
+  "description": "Default capabilities",
+  "windows": ["main"],
+  "permissions": ["core:default"]
 }

@@ -1,51 +1,72 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useRef } from "react";
+import { listen } from "@tauri-apps/api/event";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const REST_ANGLE = -35; // degrees, the tilt when the buddy is idle
+const OFFSET = { x: 22, y: 22 }; // how far it sits from your real cursor
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
-  }
+export default function App() {
+  const buddy = useRef<HTMLDivElement>(null);
+  const target = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    const unlisten = listen<{ x: number; y: number }>("cursor", (e) => {
+      target.current = { x: e.payload.x + OFFSET.x, y: e.payload.y + OFFSET.y };
+    });
+
+    // Spring state
+    const pos = { x: 0, y: 0 };
+    const vel = { x: 0, y: 0 };
+    let angle = REST_ANGLE;
+    let raf = 0;
+
+    const tick = () => {
+      // Spring toward the target
+      const stiffness = 0.22;
+      const damping = 0.68;
+      vel.x = (vel.x + (target.current.x - pos.x) * stiffness) * damping;
+      vel.y = (vel.y + (target.current.y - pos.y) * stiffness) * damping;
+      pos.x += vel.x;
+      pos.y += vel.y;
+
+      // Rotate toward the direction of travel; ease back to rest when still
+      const speed = Math.hypot(vel.x, vel.y);
+      let goal = REST_ANGLE;
+      if (speed > 1.2) {
+        goal = (Math.atan2(vel.y, vel.x) * 180) / Math.PI + 90; // triangle points up at 0deg
+      }
+      let diff = ((goal - angle + 540) % 360) - 180; // shortest way around
+      angle += diff * 0.18;
+
+      const stretch = 1 + Math.min(speed / 60, 0.25); // slight stretch when fast
+
+      const el = buddy.current;
+      if (el) {
+        el.style.transform =
+          `translate(${pos.x}px, ${pos.y}px)`;
+          //rotate(${angle}deg) scale(1, ${stretch})`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      unlisten.then((f) => f());
+    };
+  }, []);
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
+    <div ref={buddy} className="buddy">
+      <svg width="18" height="18" viewBox="0 0 26 26">
+        <path
+          d="M13 2 L24 22 Q13 17 2 22 Z"
+          fill="#3b82f6"
+          stroke="#bfdbfe"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
         />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+      </svg>
+    </div>
   );
 }
-
-export default App;
