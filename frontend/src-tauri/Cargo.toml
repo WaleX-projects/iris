@@ -26,6 +26,8 @@ xcap = "0.9.10"
 image = "0.25"
 base64 = "0.22"
 tauri-plugin-global-shortcut = "2"
+cpal = "0.15"
+hound = "3.5"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

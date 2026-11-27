@@ -1,3 +1,5 @@
+mod audio;
+
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
@@ -52,6 +54,7 @@ pub fn run() {
                                 return; // already holding, this is just auto-repeat
                             }
                             let _ = app.emit("talk-start", ());
+                            audio::start("/tmp/iris-audio.wav");
                             std::thread::spawn(|| {
                                 if let Ok(monitors) = xcap::Monitor::all() {
                                     let m = monitors
@@ -75,6 +78,7 @@ pub fn run() {
                                 // only a real release if no new press came in during the wait
                                 if GEN.load(Ordering::SeqCst) == g {
                                     HELD.store(false, Ordering::SeqCst);
+                                    audio::stop();
                                     let _ = app.emit("talk-stop", ());
                                 }
                             });
