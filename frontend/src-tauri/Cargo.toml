@@ -31,6 +31,7 @@ hound = "3.5"
 tokio-tungstenite = "0.26"
 futures-util = "0.3.34"
 tokio = { version = "1.54.1", features = ["sync", "time"] }
+device_query = "4.0.1"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

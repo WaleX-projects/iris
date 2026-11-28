@@ -1,6 +1,9 @@
 mod audio;
 mod net;
 mod player;
+mod state;
+mod screen;
+mod clicks;
 
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
@@ -23,22 +26,31 @@ pub fn run() {
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
             player::init();
+            clicks::start(app.handle().clone());
             // Mouse clicks pass straight through to the apps underneath
             window.set_ignore_cursor_events(true)?;
+            let _ = window.set_visible_on_all_workspaces(true);
 
             // Background thread: read the global cursor ~60 times/sec
-            thread::spawn(move || loop {
-                if let (Ok(cursor), Ok(origin), Ok(scale)) = (
-                    window.cursor_position(),
-                    window.outer_position(),
-                    window.scale_factor(),
-                ) {
-                    let x = (cursor.x - origin.x as f64) / scale;
-                    let y = (cursor.y - origin.y as f64) / scale;
-                    //println!("cursor {x} {y}");
-                    let _ = window.emit("cursor", CursorPos { x, y });
+            thread::spawn(move || {
+                let mut tick: u32 = 0;
+                loop {
+                    if let (Ok(cursor), Ok(origin), Ok(scale)) = (
+                        window.cursor_position(),
+                        window.outer_position(),
+                        window.scale_factor(),
+                    ) {
+                        let x = (cursor.x - origin.x as f64) / scale;
+                        let y = (cursor.y - origin.y as f64) / scale;
+                        let _ = window.emit("cursor", CursorPos { x, y });
+                    }
+
+                    tick += 1;
+                    if tick % 60 == 0 {
+                        let _ = window.set_always_on_top(true); // keep the overlay above other windows
+                    }
+                    thread::sleep(Duration::from_millis(16));
                 }
-                thread::sleep(Duration::from_millis(16));
             });
             let shortcut = Shortcut::new(Some(Modifiers::ALT), Code::KeyZ);
             let check = shortcut.clone();
@@ -55,25 +67,14 @@ pub fn run() {
                             if HELD.swap(true, Ordering::SeqCst) {
                                 return; // already holding, this is just auto-repeat
                             }
+                            state::new_task(); // a new question starts a new task
                             let _ = app.emit("talk-start", ());
                             player::clear(); // pressing the key interrupts Iris
                             let app2 = app.clone();
                             audio::start("/tmp/iris-audio.wav", move || net::send_turn(app2));
-
-
-                            std::thread::spawn(|| {
-                                if let Ok(monitors) = xcap::Monitor::all() {
-                                    let m = monitors
-                                        .iter()
-                                        .find(|m| m.is_primary().unwrap_or(false))
-                                        .or(monitors.first());
-                                    if let Some(m) = m {
-                                        if let Ok(img) = m.capture_image() {
-                                            let _ = img.save("/tmp/iris-shot.png");
-                                            println!("screenshot saved");
-                                        }
-                                    }
-                                }
+                            std::thread::spawn(|| match screen::capture("/tmp/iris-shot.png") {
+                                Ok(_) => println!("screenshot saved"),
+                                Err(e) => println!("screenshot error: {e}"),
                             });
                         }
                         ShortcutState::Released => {

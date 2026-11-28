@@ -20,9 +20,14 @@ Your reply is spoken aloud, so:
 When the user needs to look at, find, or click something on their screen, \
 use the point_at tool to move the on-screen pointer to it. \
 First say your short answer out loud, then call point_at. \
-After the tool returns, do not repeat yourself: add something only if the user needs another step. \
-You may call point_at more than once when there are several targets. \
-Never say coordinates out loud. If nothing needs pointing at, don't call the tool."""
+Never say coordinates out loud. If nothing needs pointing at, don't call the tool.
+
+Some tasks need several clicks (for example opening a menu, then choosing an item). \
+For those, give ONLY the next step, and call point_at with more_steps set to true. \
+When the user clicks it, you will automatically get a new screenshot and can show the following step. \
+When you point at the final step, or a single pointer is enough, set more_steps to false. \
+If you are told the task is finished, say so in one short sentence and do not point."""
+
 
 SENT_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -47,18 +52,21 @@ def make_agent(points: SimpleQueue) -> Agent:
     # into this turn's own queue.
 
     @tool
-    def point_at(x: float, y: float, label: str) -> str:
+    def point_at(x: float, y: float, label: str, more_steps: bool = False) -> str:
         """Move the on-screen pointer to a spot on the user's screen.
 
         Args:
             x: Horizontal center of the target as a fraction of the screenshot width (0 is the left edge, 1 is the right edge).
             y: Vertical center of the target as a fraction of the screenshot height (0 is the top edge, 1 is the bottom edge).
             label: Short name of what is being pointed at, for example "File menu".
+            more_steps: True when this click is only one step of a longer task and you want to see the screen after the user clicks it, so you can show the next step. False for a single answer or for the last step.
         """
-        points.put({"x": _clamp(x), "y": _clamp(y), "label": label})
-        return f"The pointer is now on {label}."
+        points.put({"x": _clamp(x), "y": _clamp(y), "label": label, "wait": bool(more_steps)})
+        extra = " You will get a new screenshot after the user clicks it." if more_steps else ""
+        return f"The pointer is now on {label}.{extra}"
 
     return Agent(model=model, system_prompt=SYSTEM, tools=[point_at], callback_handler=None)
+
 
 
 async def stream_answer(question: str, screenshot: bytes):

@@ -1,8 +1,11 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+use crate::state::{self, Wait};
 
 const SERVER: &str = "ws://127.0.0.1:8000/ws";
 const AUDIO_PATH: &str = "/tmp/iris-audio.wav";
@@ -10,9 +13,19 @@ const SHOT_PATH: &str = "/tmp/iris-shot.png";
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// A normal voice turn: called when the recording has been saved.
 pub fn send_turn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = run(&app).await {
+        if let Err(e) = voice_turn(&app).await {
+            println!("net error: {e}");
+        }
+    });
+}
+
+/// The user clicked a step we pointed at: send a fresh screenshot to continue the task.
+pub fn send_followup(app: AppHandle, label: String, fx: f64, fy: f64) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = followup_turn(&app, label, fx, fy).await {
             println!("net error: {e}");
         }
     });
@@ -31,20 +44,50 @@ fn prepare_screenshot() -> Res<(Vec<u8>, u32, u32)> {
     Ok((bytes, w, h))
 }
 
-async fn run(app: &AppHandle) -> Res<()> {
+async fn voice_turn(app: &AppHandle) -> Res<()> {
+    let tid = state::task_id();
     let audio = std::fs::read(AUDIO_PATH)?;
     let (jpeg, sw, sh) = tauri::async_runtime::spawn_blocking(prepare_screenshot).await??;
     println!("uploading: audio {} B, screenshot {} B", audio.len(), jpeg.len());
 
-    let (ws, _) = connect_async(SERVER).await?;
-    let (mut tx, mut rx) = ws.split();
-
     let turn = json!({
         "type": "turn",
+        "task_id": tid,
         "audio": B64.encode(&audio),
         "screenshot": B64.encode(&jpeg),
         "screen": { "w": sw, "h": sh },
     });
+    stream(app, turn, sw, sh, tid).await
+}
+
+async fn followup_turn(app: &AppHandle, label: String, fx: f64, fy: f64) -> Res<()> {
+    let tid = state::task_id();
+
+    // give the clicked app a moment to react (menus opening, pages loading)
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    if state::task_id() != tid {
+        return Ok(()); // the user started a new question in the meantime
+    }
+
+    tauri::async_runtime::spawn_blocking(|| crate::screen::capture(SHOT_PATH)).await??;
+    let (jpeg, sw, sh) = tauri::async_runtime::spawn_blocking(prepare_screenshot).await??;
+    println!("follow-up: screenshot {} B", jpeg.len());
+
+    let turn = json!({
+        "type": "turn",
+        "task_id": tid,
+        "audio": "",
+        "screenshot": B64.encode(&jpeg),
+        "screen": { "w": sw, "h": sh },
+        "followup": { "label": label, "x": fx, "y": fy },
+    });
+    stream(app, turn, sw, sh, tid).await
+}
+
+/// Send one turn and handle everything the server sends back.
+async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> Res<()> {
+    let (ws, _) = connect_async(SERVER).await?;
+    let (mut tx, mut rx) = ws.split();
     tx.send(Message::Text(turn.to_string().into())).await?;
 
     while let Some(msg) = rx.next().await {
@@ -52,19 +95,11 @@ async fn run(app: &AppHandle) -> Res<()> {
         let v: Value = serde_json::from_str(text.as_str())?;
 
         match v["type"].as_str() {
-
-            Some("audio_chunk") => {
-                let rate = v["rate"].as_u64().unwrap_or(24000) as u32;
-                if let Some(b64) = v["pcm"].as_str() {
-                    if let Ok(bytes) = B64.decode(b64) {
-                        crate::player::push(&bytes, rate);
-                    }
-                }
-            }
             Some("point") => {
                 let fx = v["x"].as_f64().unwrap_or(0.5);
                 let fy = v["y"].as_f64().unwrap_or(0.5);
-                let label = v["label"].as_str().unwrap_or("");
+                let label = v["label"].as_str().unwrap_or("").to_string();
+                let wait = v["wait"].as_bool().unwrap_or(false);
 
                 // fraction of screen -> physical screen px -> overlay window px
                 let win = app.get_webview_window("main").ok_or("no main window")?;
@@ -73,12 +108,14 @@ async fn run(app: &AppHandle) -> Res<()> {
                 let x = (fx * sw as f64 - pos.x as f64) / scale;
                 let y = (fy * sh as f64 - pos.y as f64) / scale;
 
-                let _ = app.emit("point", json!({ "x": x, "y": y, "label": label }));
+                // only wait for a click if this is still the current task
+                if wait && state::task_id() == tid {
+                    state::set_wait(Wait { label: label.clone(), sw, sh, since: Instant::now() });
+                }
+                let _ = app.emit("point", json!({ "x": x, "y": y, "label": label, "wait": wait }));
             }
-
-
-            
             Some("transcript") => println!("transcript: {}", v["text"]),
+            Some("say") => println!("say: {}", v["text"]),
             Some("audio_chunk") => {
                 let rate = v["rate"].as_u64().unwrap_or(24000) as u32;
                 if let Some(b64) = v["pcm"].as_str() {
