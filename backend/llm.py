@@ -1,16 +1,14 @@
-import os
 import re
+from queue import SimpleQueue
 
-from botocore.config import Config
 from dotenv import load_dotenv
-from strands import Agent
-from strands.models import BedrockModel
-import model_config 
+from strands import Agent, tool
+
+import model_config
+
 load_dotenv()
 
 model = model_config._model()
-
-
 
 SYSTEM = """You are Iris, a friendly guide that lives on the user's screen. \
 You are given a screenshot of their screen and what they said.
@@ -19,19 +17,18 @@ Your reply is spoken aloud, so:
 - Use plain spoken sentences. No markdown, no lists, no emoji.
 - Keep it short: one to three sentences.
 
-When the user needs to look at or click something, include exactly one tag like
-<point x="0.42" y="0.31" label="File menu"/>
-x and y are the CENTER of the target as fractions of the screenshot: \
-(0,0) is the top-left corner and (1,1) is the bottom-right corner.
-Put the tag right before the sentence that refers to it. Never mention the tag.
-If nothing needs pointing at, leave it out."""
+When the user needs to look at, find, or click something on their screen, \
+use the point_at tool to move the on-screen pointer to it. \
+First say your short answer out loud, then call point_at. \
+After the tool returns, do not repeat yourself: add something only if the user needs another step. \
+You may call point_at more than once when there are several targets. \
+Never say coordinates out loud. If nothing needs pointing at, don't call the tool."""
 
-TAG = re.compile(r'<point\s+x="(\d*\.?\d+)"\s+y="(\d*\.?\d+)"\s+label="([^"]*)"\s*/>')
 SENT_END = re.compile(r"(?<=[.!?])\s+")
 
 
 def _clamp(v: float) -> float:
-    return max(0.0, min(1.0, v))
+    return max(0.0, min(1.0, float(v)))
 
 
 def _image_format(data: bytes) -> str:
@@ -44,42 +41,24 @@ def _split_sentences(text: str, flush: bool):
     return [p.strip() for p in done if p.strip()], rest
 
 
-def _parse(buf: str, final: bool):
-    """Turn streamed text into ("say", sentence) and ("point", {...}) events.
-    Returns (events, leftover text that isn't complete yet)."""
-    events = []
-    while True:
-        m = TAG.search(buf)
-        if m:
-            done, _ = _split_sentences(buf[: m.start()], flush=True)
-            events += [("say", s) for s in done]
-            events.append(
-                ("point", {"x": _clamp(float(m.group(1))), "y": _clamp(float(m.group(2))), "label": m.group(3)})
-            )
-            buf = buf[m.end():]
-            continue
-
-        lt = buf.find("<")
-        if lt != -1 and not final:
-            # might be the start of a tag that hasn't finished streaming: hold it back
-            done, rest = _split_sentences(buf[:lt], flush=False)
-            events += [("say", s) for s in done]
-            return events, rest + buf[lt:]
-        if lt != -1 and final:
-            buf = buf[:lt]  # drop a broken half tag
-
-        done, rest = _split_sentences(buf, flush=final)
-        events += [("say", s) for s in done]
-        return events, rest
-
-
-def make_agent() -> Agent:
+def make_agent(points: SimpleQueue) -> Agent:
     # A fresh agent per turn keeps users from sharing history on the server.
-    # Later, add tools here: tools=[my_tool]
-    
-    return Agent(model=model, system_prompt=SYSTEM, 
-    #tools=[],
-     callback_handler=None)
+    # The tool is created inside this function so it can drop pointer targets
+    # into this turn's own queue.
+
+    @tool
+    def point_at(x: float, y: float, label: str) -> str:
+        """Move the on-screen pointer to a spot on the user's screen.
+
+        Args:
+            x: Horizontal center of the target as a fraction of the screenshot width (0 is the left edge, 1 is the right edge).
+            y: Vertical center of the target as a fraction of the screenshot height (0 is the top edge, 1 is the bottom edge).
+            label: Short name of what is being pointed at, for example "File menu".
+        """
+        points.put({"x": _clamp(x), "y": _clamp(y), "label": label})
+        return f"The pointer is now on {label}."
+
+    return Agent(model=model, system_prompt=SYSTEM, tools=[point_at], callback_handler=None)
 
 
 async def stream_answer(question: str, screenshot: bytes):
@@ -89,17 +68,28 @@ async def stream_answer(question: str, screenshot: bytes):
         content.append({"image": {"format": _image_format(screenshot), "source": {"bytes": screenshot}}})
     content.append({"text": question})
 
-    agent = make_agent()
+    points: SimpleQueue = SimpleQueue()
+    agent = make_agent(points)
     buf = ""
-    async for event in agent.stream_async(content):
-        chunk = event.get("data")  # only text chunks have "data"; reasoning and other events are skipped
-        if not chunk:
-            continue
-        buf += chunk
-        events, buf = _parse(buf, final=False)
-        for ev in events:
-            yield ev
 
-    events, _ = _parse(buf, final=True)
-    for ev in events:
-        yield ev
+    async for event in agent.stream_async(content):
+        chunk = event.get("data")  # only text chunks have "data"
+        if chunk:
+            buf += chunk
+            done, buf = _split_sentences(buf, flush=False)
+            for s in done:
+                yield ("say", s)
+
+        # The model called point_at: speak whatever it said before it, then send the pointer
+        if not points.empty():
+            done, buf = _split_sentences(buf, flush=True)
+            for s in done:
+                yield ("say", s)
+            while not points.empty():
+                yield ("point", points.get())
+
+    done, _ = _split_sentences(buf, flush=True)
+    for s in done:
+        yield ("say", s)
+    while not points.empty():
+        yield ("point", points.get())
