@@ -1,0 +1,128 @@
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+
+use std::collections::VecDeque;
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+type Queue = Arc<Mutex<VecDeque<f32>>>;
+
+struct Player {
+    queue: Queue,
+    device_rate: u32,
+}
+
+static PLAYER: OnceLock<Option<Player>> = OnceLock::new();
+
+fn player() -> Option<&'static Player> {
+    PLAYER.get_or_init(start).as_ref()
+}
+
+/// Open the speakers once, at startup.
+pub fn init() {
+    let _ = player();
+}
+
+fn start() -> Option<Player> {
+    let queue: Queue = Arc::new(Mutex::new(VecDeque::new()));
+    let q = queue.clone();
+    let (tx, rx) = mpsc::channel::<Option<u32>>();
+
+    // The audio stream can't move between threads, so it lives in its own thread forever.
+    std::thread::spawn(move || match open(q) {
+        Ok((stream, rate)) => {
+            let _ = tx.send(Some(rate));
+            let _keep_alive = stream;
+            loop {
+                std::thread::park();
+            }
+        }
+        Err(e) => {
+            println!("audio output error: {e}");
+            let _ = tx.send(None);
+        }
+    });
+
+    let rate = rx.recv().ok()??;
+    Some(Player { queue, device_rate: rate })
+}
+
+fn open(queue: Queue) -> Result<(Stream, u32), Box<dyn std::error::Error>> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or("no audio output device")?;
+    let supported = device.default_output_config()?;
+    let channels = supported.channels() as usize;
+    let rate = supported.sample_rate().0;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+
+    let stream = match format {
+        SampleFormat::F32 => build::<f32>(&device, &config, queue, channels)?,
+        SampleFormat::I16 => build::<i16>(&device, &config, queue, channels)?,
+        SampleFormat::U16 => build::<u16>(&device, &config, queue, channels)?,
+        other => return Err(format!("unsupported sample format: {other:?}").into()),
+    };
+    stream.play()?;
+    Ok((stream, rate))
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    queue: Queue,
+    channels: usize,
+) -> Result<Stream, cpal::BuildStreamError>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _| {
+            let mut q = queue.lock().unwrap();
+            for frame in data.chunks_mut(channels) {
+                let s = q.pop_front().unwrap_or(0.0); // silence when nothing is queued
+                let v = T::from_sample(s);
+                for out in frame.iter_mut() {
+                    *out = v;
+                }
+            }
+        },
+        |e| println!("output stream error: {e}"),
+        None,
+    )
+}
+
+/// Queue 16-bit mono PCM (any sample rate) for playback.
+pub fn push(pcm: &[u8], src_rate: u32) {
+    let Some(p) = player() else { return };
+
+    let samples: Vec<f32> = pcm
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+        .collect();
+    if samples.is_empty() {
+        return;
+    }
+
+    // Resample to whatever rate your speakers run at (linear interpolation)
+    let ratio = src_rate as f64 / p.device_rate as f64;
+    let out_len = (samples.len() as f64 / ratio) as usize;
+    let last = samples.len() - 1;
+    let mut out = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let pos = i as f64 * ratio;
+        let idx = pos as usize;
+        let frac = (pos - idx as f64) as f32;
+        let a = samples[idx.min(last)];
+        let b = samples[(idx + 1).min(last)];
+        out.push(a + (b - a) * frac);
+    }
+
+    p.queue.lock().unwrap().extend(out);
+}
+
+/// Stop speaking right now.
+pub fn clear() {
+    if let Some(Some(p)) = PLAYER.get() {
+        p.queue.lock().unwrap().clear();
+    }
+}

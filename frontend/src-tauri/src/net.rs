@@ -52,6 +52,15 @@ async fn run(app: &AppHandle) -> Res<()> {
         let v: Value = serde_json::from_str(text.as_str())?;
 
         match v["type"].as_str() {
+
+            Some("audio_chunk") => {
+                let rate = v["rate"].as_u64().unwrap_or(24000) as u32;
+                if let Some(b64) = v["pcm"].as_str() {
+                    if let Ok(bytes) = B64.decode(b64) {
+                        crate::player::push(&bytes, rate);
+                    }
+                }
+            }
             Some("point") => {
                 let fx = v["x"].as_f64().unwrap_or(0.5);
                 let fy = v["y"].as_f64().unwrap_or(0.5);
@@ -66,7 +75,18 @@ async fn run(app: &AppHandle) -> Res<()> {
 
                 let _ = app.emit("point", json!({ "x": x, "y": y, "label": label }));
             }
+
+
+            
             Some("transcript") => println!("transcript: {}", v["text"]),
+            Some("audio_chunk") => {
+                let rate = v["rate"].as_u64().unwrap_or(24000) as u32;
+                if let Some(b64) = v["pcm"].as_str() {
+                    if let Ok(bytes) = B64.decode(b64) {
+                        crate::player::push(&bytes, rate);
+                    }
+                }
+            }
             Some("done") => break,
             Some("error") => println!("server error: {}", v["message"]),
             _ => {}

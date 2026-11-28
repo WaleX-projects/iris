@@ -1,5 +1,7 @@
 mod audio;
 mod net;
+mod player;
+
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
@@ -20,7 +22,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
-
+            player::init();
             // Mouse clicks pass straight through to the apps underneath
             window.set_ignore_cursor_events(true)?;
 
@@ -54,7 +56,7 @@ pub fn run() {
                                 return; // already holding, this is just auto-repeat
                             }
                             let _ = app.emit("talk-start", ());
-                            
+                            player::clear(); // pressing the key interrupts Iris
                             let app2 = app.clone();
                             audio::start("/tmp/iris-audio.wav", move || net::send_turn(app2));
 
