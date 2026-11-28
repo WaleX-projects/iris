@@ -50,13 +50,14 @@ export default function App() {
 
     const u1 = listen("talk-start", () => {
       buddy.current?.classList.add("listening");
+      buddy.current?.classList.remove("thinking");
       clearHold(); // a new question cancels any step we were waiting on
     });
 
       const u2 = listen("talk-stop", () => {
-      buddy.current?.classList.remove("listening");
-    });
-
+  buddy.current?.classList.remove("listening");
+  buddy.current?.classList.add("thinking"); // waiting for the answer
+});
 
     const u3 = listen<{ x: number; y: number; label: string; wait?: boolean }>("point", (e) => {
       const wait = e.payload.wait === true;
@@ -74,10 +75,15 @@ export default function App() {
     const u4 = listen("step-clicked", () => {
       // you clicked the step: show "thinking…" until the next one arrives
       if (label.current) label.current.textContent = "thinking…";
+      buddy.current?.classList.add("thinking");
       buddy.current?.classList.remove("waiting");
       holdUntil.current = Date.now() + THINK_MS;
       release(THINK_MS);
     });
+
+    const u5 = listen("thinking-end", () => {
+  buddy.current?.classList.remove("thinking");
+});
 
 
     
@@ -123,6 +129,7 @@ export default function App() {
       u2.then((f) => f());
       u3.then((f) => f());
       u4.then((f) => f());
+      u5.then((f) => f());
     };
   }, []);
 
@@ -141,3 +148,6 @@ export default function App() {
     </div>
   );
 }
+
+
+

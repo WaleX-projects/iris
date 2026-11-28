@@ -30,7 +30,10 @@ fn on_click(app: &AppHandle, x: i32, y: i32) {
     }
     let fx = x as f64 / w.sw as f64;
     let fy = y as f64 / w.sh as f64;
+    state::bump(); // the click supersedes whatever the old answer was still saying
     println!("step clicked: {} at ({fx:.2}, {fy:.2})", w.label);
+    crate::player::clear(); // cut off Iris if she was still talking
+    crate::player::blip();
     let _ = app.emit("step-clicked", ());
     net::send_followup(app.clone(), w.label, fx, fy);
 }

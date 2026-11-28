@@ -11,11 +11,79 @@ import llm
 import stt
 import tts
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from contextlib import asynccontextmanager
 
+import hashlib
+import pathlib
+import wave
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("iris")
 
-app = FastAPI()
+FILLERS = ["Okay.", "Got it.", "Nice.", "Alright, one moment.", "Let me look."]
+_filler_audio: dict[str, tuple[bytes, int]] = {}
+
+
+CACHE_DIR = pathlib.Path(__file__).parent / ".filler_cache"
+
+
+def _cache_path(text: str) -> pathlib.Path:
+    # the voice and model are part of the key, so changing them regenerates the clips
+    key = hashlib.md5(f"{tts.MODEL}:{tts.VOICE}:{text}".encode()).hexdigest()
+    return CACHE_DIR / f"{key}.wav"
+
+
+async def _filler_clip(text: str):
+    if text in _filler_audio:
+        return _filler_audio[text]
+
+    path = _cache_path(text)
+    if path.exists():
+        with wave.open(str(path)) as w:
+            clip = (w.readframes(w.getnframes()), w.getframerate())
+    else:
+        pcm, rate = await tts.synthesize(text)
+        CACHE_DIR.mkdir(exist_ok=True)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(pcm)
+        clip = (pcm, rate)
+
+    _filler_audio[text] = clip
+    return clip
+
+async def warm_fillers():
+    """Generate the filler clips once at startup so they're instant later."""
+    for text in FILLERS:
+        try:
+            await _filler_clip(text)
+        except Exception as e:
+            log.error("could not prepare filler %r: %s", text, e)
+            return
+
+
+async def send_filler(ws: WebSocket):
+    try:
+        pcm, rate = await _filler_clip(random.choice(FILLERS))
+        await send(ws, type="audio_chunk", pcm=base64.b64encode(pcm).decode(), rate=rate)
+    except Exception as e:
+        log.error("filler failed: %s", e)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    asyncio.create_task(warm_fillers())
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+
+
+
+
 MAX_STEPS = 15   # safety limit for one multi-step task
 TASK_TTL = 900   # forget tasks after 15 minutes
 tasks: dict[str, dict] = {}
@@ -55,8 +123,10 @@ async def health():
 
 
 async def send(ws: WebSocket, **msg):
-    await ws.send_text(json.dumps(msg))
-
+    try:
+        await ws.send_text(json.dumps(msg))
+    except Exception:
+        pass  # the app dropped this turn (the user clicked or asked again)
 
 DEFAULT_QUESTION = "Look at my screen. Briefly tell me what I'm looking at and point at the most important thing."
 
@@ -76,6 +146,7 @@ async def run_turn(ws: WebSocket, turn: dict):
             await send(ws, type="done")
             return
         task["t"] = time.time()
+        await send_filler(ws)  # fill the silence while Kimi looks at the new screenshot
         question = followup_question(task, followup)
     else:
         # speech to text (a "text" field overrides it, handy for testing)
@@ -135,9 +206,14 @@ async def run_turn(ws: WebSocket, turn: dict):
                 if data.get("wait"):
                     task["steps"].append(data["label"])
                 await send(ws, type="point", **data)
-    except Exception as e:
+    
+    except asyncio.CancelledError:
+        speaker_task.cancel()
+        raise
         log.exception("llm failed")
         await send(ws, type="error", message=str(e))
+
+
 
     speech.put_nowait(None)
     await speaker_task
@@ -148,6 +224,7 @@ async def run_turn(ws: WebSocket, turn: dict):
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     log.info("client connected")
+    running: set[asyncio.Task] = set()
     try:
         while True:
             raw = await ws.receive_text()
@@ -158,9 +235,12 @@ async def ws_endpoint(ws: WebSocket):
                 continue
 
             if msg.get("type") == "turn":
-                # run in the background so the socket keeps listening
-                asyncio.create_task(run_turn(ws, msg))
+                t = asyncio.create_task(run_turn(ws, msg))
+                running.add(t)
+                t.add_done_callback(running.discard)
             else:
                 await send(ws, type="error", message=f"unknown type: {msg.get('type')}")
     except WebSocketDisconnect:
         log.info("client disconnected")
+        for t in list(running):
+            t.cancel()  # stop spending Kimi and voice calls on an answer nobody will hear

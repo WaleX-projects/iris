@@ -1,7 +1,7 @@
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::time::{ Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
@@ -19,18 +19,18 @@ pub fn send_turn(app: AppHandle) {
         if let Err(e) = voice_turn(&app).await {
             println!("net error: {e}");
         }
+        let _ = app.emit("thinking-end", ()); // fallback so the spinner never gets stuck
     });
 }
 
-/// The user clicked a step we pointed at: send a fresh screenshot to continue the task.
 pub fn send_followup(app: AppHandle, label: String, fx: f64, fy: f64) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = followup_turn(&app, label, fx, fy).await {
             println!("net error: {e}");
         }
+        let _ = app.emit("thinking-end", ());
     });
 }
-
 /// Shrink the screenshot to max 1280px and encode as JPEG.
 /// Returns (jpeg bytes, original width, original height).
 fn prepare_screenshot() -> Res<(Vec<u8>, u32, u32)> {
@@ -63,13 +63,12 @@ async fn voice_turn(app: &AppHandle) -> Res<()> {
 async fn followup_turn(app: &AppHandle, label: String, fx: f64, fy: f64) -> Res<()> {
     let tid = state::task_id();
 
-    // give the clicked app a moment to react (menus opening, pages loading)
-    tokio::time::sleep(Duration::from_millis(700)).await;
+    // wait until the screen stops changing (menu opened, page loaded), up to 4 seconds
+    tauri::async_runtime::spawn_blocking(|| crate::screen::capture_settled(SHOT_PATH, 300, 4000))
+        .await??;
     if state::task_id() != tid {
         return Ok(()); // the user started a new question in the meantime
     }
-
-    tauri::async_runtime::spawn_blocking(|| crate::screen::capture(SHOT_PATH)).await??;
     let (jpeg, sw, sh) = tauri::async_runtime::spawn_blocking(prepare_screenshot).await??;
     println!("follow-up: screenshot {} B", jpeg.len());
 
@@ -86,13 +85,23 @@ async fn followup_turn(app: &AppHandle, label: String, fx: f64, fy: f64) -> Res<
 
 /// Send one turn and handle everything the server sends back.
 async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> Res<()> {
+    
+    let turn_gen = state::bump();
     let (ws, _) = connect_async(SERVER).await?;
     let (mut tx, mut rx) = ws.split();
     tx.send(Message::Text(turn.to_string().into())).await?;
-
+    let mut first = true;
     while let Some(msg) = rx.next().await {
         let Message::Text(text) = msg? else { continue };
+        if state::generation() != turn_gen{
+            println!("dropping an outdated answer");
+            break; // the user clicked or asked again: stop playing the old turn
+        }
         let v: Value = serde_json::from_str(text.as_str())?;
+        if first && matches!(v["type"].as_str(), Some("say") | Some("point")) {
+        first = false;
+        let _ = app.emit("thinking-end", ()); // Kimi produced something: stop the spinner
+    }
 
         match v["type"].as_str() {
             Some("point") => {

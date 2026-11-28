@@ -20,6 +20,20 @@ fn player() -> Option<&'static Player> {
 pub fn init() {
     let _ = player();
 }
+/// A short soft "tick" so the user knows their click was noticed (no network needed).
+pub fn blip() {
+    let rate = 24000u32;
+    let n = (rate as f32 * 0.09) as usize;
+    let mut pcm = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let t = i as f32 / rate as f32;
+        let env = (1.0 - i as f32 / n as f32).powi(2); // fade out
+        let s = (t * 880.0 * std::f32::consts::TAU).sin() * env * 0.25;
+        pcm.extend_from_slice(&((s * 32767.0) as i16).to_le_bytes());
+    }
+    push(&pcm, rate);
+}
+
 
 fn start() -> Option<Player> {
     let queue: Queue = Arc::new(Mutex::new(VecDeque::new()));

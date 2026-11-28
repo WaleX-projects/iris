@@ -1,6 +1,16 @@
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+static GEN: AtomicU64 = AtomicU64::new(0);
 
+/// Every new question, click and request bumps this number. A request whose number is out of date is stale.
+pub fn bump() -> u64 {
+    GEN.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+pub fn generation() -> u64 {
+    GEN.load(Ordering::SeqCst)
+}
 /// A pointed step we're waiting for the user to click.
 pub struct Wait {
     pub label: String,
