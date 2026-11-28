@@ -2,6 +2,8 @@ import asyncio
 import base64
 import json
 import logging
+import time 
+import llm
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
@@ -20,30 +22,37 @@ async def send(ws: WebSocket, **msg):
     await ws.send_text(json.dumps(msg))
 
 
-async def run_turn(ws: WebSocket, turn: dict):
-    """One user turn: audio + screenshot in, events out.
+DEFAULT_QUESTION = "Look at my screen. Briefly tell me what I'm looking at and point at the most important thing."
 
-    Right now everything is fake. Later this is where STT, Kimi and TTS go:
-      1. STT:  audio -> transcript text
-      2. Kimi: transcript + screenshot -> streamed text
-      3. TTS:  each finished sentence -> audio chunks
-    Each stage will send its events to the app the moment it has them.
-    """
+
+async def run_turn(ws: WebSocket, turn: dict):
     audio = base64.b64decode(turn.get("audio", ""))
     shot = base64.b64decode(turn.get("screenshot", ""))
-    screen = turn.get("screen", {})
-    log.info("turn: audio=%d bytes, screenshot=%d bytes, screen=%s", len(audio), len(shot), screen)
+    # speech-to-text isn't built yet: use "text" if the client sent one
+    question = turn.get("text") or DEFAULT_QUESTION
+    log.info("turn: audio=%d B, screenshot=%d B, question=%r", len(audio), len(shot), question)
 
-    await asyncio.sleep(0.3)
-    await send(ws, type="transcript", text="(fake) how do I open the file menu?")
+    await send(ws, type="transcript", text=question)
 
-    await asyncio.sleep(0.5)
-    # x and y are fractions of the screen (0..1), so the app can scale them
-    await send(ws, type="point", x=0.42, y=0.31, label="File menu")
+    t0 = time.perf_counter()
+    first = True
+    try:
+        async for kind, data in llm.stream_answer(question, shot):
+            if first:
+                log.info("first output after %.2fs", time.perf_counter() - t0)
+                first = False
+            if kind == "say":
+                log.info("say: %s", data)
+                await send(ws, type="say", text=data)
+            else:
+                log.info("point: %s", data)
+                await send(ws, type="point", **data)
+    except Exception as e:
+        log.exception("llm failed")
+        await send(ws, type="error", message=str(e))
 
-    await asyncio.sleep(0.3)
+    log.info("turn finished in %.2fs", time.perf_counter() - t0)
     await send(ws, type="done")
-
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
