@@ -4,7 +4,7 @@ mod player;
 mod state;
 mod screen;
 mod clicks;
-mod prefs
+mod prefs;
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
@@ -24,7 +24,17 @@ struct CursorPos {
 pub fn run() {
     tauri::Builder::default()
             .invoke_handler(tauri::generate_handler![prefs::set_prefs, prefs::quit_app])
-        .setup(|app| {
+            .setup(|app| {
+                if let Some(w) = app.get_webview_window("app") {
+                    let w2 = w.clone();
+                    w.on_window_event(move |e| {
+                        if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                            api.prevent_close();
+                            let _ = w2.hide();
+                        }
+                    });
+                }
+
             let window = app.get_webview_window("main").unwrap();
             player::init();
             clicks::start(app.handle().clone());

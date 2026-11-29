@@ -25,8 +25,8 @@ const STYLES: { id: Style; title: string; text: string }[] = [
   { id: "detailed", title: "Step by step", text: "A bit more explanation along the way." },
 ];
 const ACCENTS = [
-  { name: "Violet", value: "#7c6cf0" },
-  { name: "Blue", value: "#4f8cff" },
+  { name: "Blue", value: "#3b82f6" },
+  { name: "Sky", value: "#0ea5e9" },
   { name: "Teal", value: "#12a594" },
   { name: "Rose", value: "#e8648b" },
   { name: "Graphite", value: "#4b5563" },

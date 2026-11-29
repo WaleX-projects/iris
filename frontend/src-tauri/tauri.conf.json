@@ -23,6 +23,18 @@
         "resizable": false,
         "maximized": true,
         "focus": false
+      },
+      {
+        "label": "app",
+        "title": "Iris",
+        "width": 980,
+        "height": 680,
+        "minWidth": 820,
+        "minHeight": 600,
+        "center": true,
+        "decorations": true,
+        "transparent": false,
+        "resizable": true
       }
     ],
     "security": {

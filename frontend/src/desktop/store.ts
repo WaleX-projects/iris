@@ -43,7 +43,7 @@ export async function syncPrefs() {
 export const store = {
   account: () => read<Account>(K.account),
   profile: () => read<Profile>(K.profile),
-  settings: (): Settings => ({ accent: "#7c6cf0", ...(read<Settings>(K.settings) ?? {}) }),
+  settings: (): Settings => ({ accent: "#3b82f6", ...(read<Settings>(K.settings) ?? {}) }),
   saveAccount: (a: Account) => write(K.account, a),
   saveProfile: (p: Profile) => {
     write(K.profile, p);
