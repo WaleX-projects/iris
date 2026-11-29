@@ -53,6 +53,7 @@ async fn voice_turn(app: &AppHandle) -> Res<()> {
     let turn = json!({
         "type": "turn",
         "task_id": tid,
+        "profile": crate::prefs::profile(),
         "audio": B64.encode(&audio),
         "screenshot": B64.encode(&jpeg),
         "screen": { "w": sw, "h": sh },
@@ -76,6 +77,7 @@ async fn followup_turn(app: &AppHandle, label: String, fx: f64, fy: f64) -> Res<
         "type": "turn",
         "task_id": tid,
         "audio": "",
+        "profile": crate::prefs::profile(),
         "screenshot": B64.encode(&jpeg),
         "screen": { "w": sw, "h": sh },
         "followup": { "label": label, "x": fx, "y": fy },

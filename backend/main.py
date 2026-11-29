@@ -136,6 +136,7 @@ async def run_turn(ws: WebSocket, turn: dict):
     task_id = str(turn.get("task_id") or "default")
     followup = turn.get("followup")
     _prune_tasks()
+    log.info("profile: %s", turn.get("profile"))
     log.info("turn: audio=%d B, screenshot=%d B, task=%s, followup=%s", len(audio), len(shot), task_id, bool(followup))
 
     if followup:
@@ -196,7 +197,7 @@ async def run_turn(ws: WebSocket, turn: dict):
 
     speaker_task = asyncio.create_task(speaker())
     try:
-        async for kind, data in llm.stream_answer(question, shot):
+        async for kind, data in llm.stream_answer(question, shot, turn.get("profile")):
             if kind == "say":
                 log.info("say: %s", data)
                 await send(ws, type="say", text=data)

@@ -1,7 +1,7 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
 
@@ -18,7 +18,19 @@ where
     });
 }
 
+
+static LEVEL: AtomicU32 = AtomicU32::new(0);
+
+pub fn is_recording() -> bool {
+    RECORDING.load(Ordering::SeqCst)
+}
+
+/// Current microphone loudness, roughly 0.0 to 0.3 for normal speech.
+pub fn level() -> f32 {
+    f32::from_bits(LEVEL.load(Ordering::Relaxed))
+}
 pub fn stop() {
+    LEVEL.store(0, Ordering::Relaxed);
     RECORDING.store(false, Ordering::SeqCst);
 }
 
@@ -34,13 +46,24 @@ where
 {
     device.build_input_stream(
         config,
+
+
+
         move |data: &[T], _| {
             let mut b = buf.lock().unwrap();
+            let (mut sq, mut n) = (0.0f32, 0u32);
             for frame in data.chunks(channels) {
                 let sum: f32 = frame.iter().map(|s| f32::from_sample(*s)).sum();
-                b.push(sum / channels as f32); // mix down to mono
+                let m = sum / channels as f32; // mix down to mono
+                b.push(m);
+                sq += m * m;
+                n += 1;
+            }
+            if n > 0 {
+                LEVEL.store((sq / n as f32).sqrt().to_bits(), Ordering::Relaxed);
             }
         },
+       
         |e| println!("stream error: {e}"),
         None,
     )

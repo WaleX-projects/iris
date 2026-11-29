@@ -28,7 +28,43 @@ When the user clicks it, you will automatically get a new screenshot and can sho
 When you point at the final step, or a single pointer is enough, set more_steps to false. \
 If you are told the task is finished, say so in one short sentence and do not point."""
 
+LEVELS = {
+    "beginner": "new to computers and software, so explain simply and avoid jargon",
+    "comfortable": "comfortable with computers, so skip the very basics",
+    "expert": "an advanced user, so be brief and skip the basics",
+}
+STYLES = {
+    "short": "short answers",
+    "detailed": "a bit more step-by-step explanation when it helps",
+}
 
+
+def profile_text(profile) -> str:
+    """Turn the profile from the desktop window into a short note for the model."""
+    if not isinstance(profile, dict):
+        return ""
+
+    def clean(v, n=120) -> str:
+        return " ".join(str(v).split())[:n]  # one line, capped length
+
+    lines = []
+    if profile.get("role"):
+        lines.append(f"- What they do: {clean(profile['role'], 80)}")
+    goals = profile.get("goals")
+    if isinstance(goals, list) and goals:
+        lines.append("- They want help with: " + ", ".join(clean(g, 60) for g in goals[:6]))
+    if profile.get("tools"):
+        lines.append(f"- Tools they use most: {clean(profile['tools'], 160)}")
+    if profile.get("level") in LEVELS:
+        lines.append(f"- They are {LEVELS[profile['level']]}")
+    if profile.get("style") in STYLES:
+        lines.append(f"- They prefer {STYLES[profile['style']]}")
+    if not lines:
+        return ""
+    return (
+        "\n\nWhat you know about the user. Use it to choose examples and the right level, "
+        "and do not recite it back:\n" + "\n".join(lines)
+    )
 SENT_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -46,7 +82,8 @@ def _split_sentences(text: str, flush: bool):
     return [p.strip() for p in done if p.strip()], rest
 
 
-def make_agent(points: SimpleQueue) -> Agent:
+
+def make_agent(points: SimpleQueue, extra: str = "") -> Agent:
     # A fresh agent per turn keeps users from sharing history on the server.
     # The tool is created inside this function so it can drop pointer targets
     # into this turn's own queue.
@@ -65,11 +102,12 @@ def make_agent(points: SimpleQueue) -> Agent:
         extra = " You will get a new screenshot after the user clicks it." if more_steps else ""
         return f"The pointer is now on {label}.{extra}"
 
-    return Agent(model=model, system_prompt=SYSTEM, tools=[point_at], callback_handler=None)
+    return Agent(model=model, system_prompt=SYSTEM + extra, tools=[point_at], callback_handler=None)
 
 
-
-async def stream_answer(question: str, screenshot: bytes):
+async def stream_answer(question: str, screenshot: bytes, profile=None):
+    
+    
     """Async generator yielding ("say", sentence) and ("point", {x, y, label})."""
     content = []
     if screenshot:
@@ -77,7 +115,8 @@ async def stream_answer(question: str, screenshot: bytes):
     content.append({"text": question})
 
     points: SimpleQueue = SimpleQueue()
-    agent = make_agent(points)
+    
+    agent = make_agent(points, profile_text(profile))
     buf = ""
 
     async for event in agent.stream_async(content):

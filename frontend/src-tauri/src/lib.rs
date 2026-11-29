@@ -4,7 +4,7 @@ mod player;
 mod state;
 mod screen;
 mod clicks;
-
+mod prefs
 use std::{thread, time::Duration};
 use tauri::{Emitter, Manager};
 
@@ -23,6 +23,7 @@ struct CursorPos {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+            .invoke_handler(tauri::generate_handler![prefs::set_prefs, prefs::quit_app])
         .setup(|app| {
             let window = app.get_webview_window("main").unwrap();
             player::init();
@@ -42,7 +43,12 @@ pub fn run() {
                     ) {
                         let x = (cursor.x - origin.x as f64) / scale;
                         let y = (cursor.y - origin.y as f64) / scale;
+                        
                         let _ = window.emit("cursor", CursorPos { x, y });
+
+                        if audio::is_recording() {
+                            let _ = window.emit("mic-level", audio::level());
+                        }
                     }
 
                     tick += 1;

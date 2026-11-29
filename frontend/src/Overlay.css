@@ -1,4 +1,6 @@
 
+
+:root{--accent-soft: color-mix(in srgb, var(--accent) 40%, transparent);}
 html,
 body,
 #root {
