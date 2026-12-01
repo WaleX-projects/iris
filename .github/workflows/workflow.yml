@@ -1,3 +1,4 @@
+
 name: Build Iris Frontend
 
 on:
@@ -14,6 +15,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+
     strategy:
       fail-fast: false
       matrix:
@@ -42,20 +44,24 @@ jobs:
         with:
           workspaces: frontend/src-tauri -> frontend/src-tauri/target
 
+      # Linux native dependencies required by Tauri and PipeWire
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
             build-essential \
             curl \
             wget \
             file \
-            libxdo-dev \
+            pkg-config \
             libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            libpipewire-0.3-dev \
+            libspa-0.2-dev
 
       - name: Install frontend dependencies
         working-directory: frontend
