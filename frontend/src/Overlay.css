@@ -1,14 +1,10 @@
-
-
 :root {
-  --accent: #3b82f6; /* the original blue */
-  --accent-soft: color-mix(in srgb, var(--accent) 40%, transparent);
-  --ink: #0f172a;
-  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --pointer: var(--sage); /* the pointer keeps one color on any desktop; its rings do the work */
+  --ring-dark: #101413;
+  --ring-light: rgba(255, 255, 255, 0.92);
 }
-html,
-body,
-#root {
+
+html, body, #root {
   margin: 0;
   width: 100%;
   height: 100%;
@@ -16,155 +12,220 @@ body,
   overflow: hidden;
 }
 
-/* Main cursor */
 .buddy {
   position: fixed;
   top: -13px;
   left: -13px;
   width: 26px;
-  height: 28px;
+  height: 26px;
   pointer-events: none;
   will-change: transform;
-  z-index: 9999;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18));
+  font-family: var(--font);
 }
 
-/* Cursor shape */
-.buddy svg {
-  display: block;
-  overflow: visible;
-  transition: transform 160ms ease;
-}
-
-/* Listening state */
-.buddy.listening svg {
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.buddy.listening path {
-  fill: #0891B2;
-}
-
-/* Subtle cursor pulse */
-@keyframes pulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-
-  50% {
-    transform: scale(1.12);
-  }
-}
-
-/* Target label */
-.buddy .label {
+/* ---------- available: one small dot ---------- */
+.dot {
   position: absolute;
-  top: -3px;
-  left: 25px;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--pointer);
+  box-shadow: 0 0 0 1.5px var(--ring-dark), 0 0 0 3px var(--ring-light);
+  transition: transform var(--t-base) var(--ease), opacity var(--t-fast) ease;
+}
 
+/* ---------- listening: the dot grows into a waveform ---------- */
+.wave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(16, 20, 19, 0.16);
   display: flex;
   align-items: center;
-
-  min-height: 24px;
-  box-sizing: border-box;
-
-  padding: 3px 10px;
-
-  background: #18181B;
-  border: 1px solid #3F3F46;
-  border-radius: 5px;
-
-  color: #FAFAFA;
-
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: -0.1px;
-  line-height: 16px;
-
-  white-space: nowrap;
-
+  justify-content: center;
+  gap: 3px;
+  overflow: hidden;
   opacity: 0;
-  visibility: hidden;
-
-  transform: translateX(-3px);
-
-  transition:
-    opacity 140ms ease,
-    transform 140ms ease,
-    visibility 140ms ease;
+  transition: width var(--t-base) var(--ease), height var(--t-base) var(--ease), opacity var(--t-fast) ease;
 }
 
-/* Show label when pointing */
-.buddy.pointing .label {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(0);
+.bar {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
-/* Label on the opposite side */
-.buddy.flip .label {
-  left: auto;
-  right: 25px;
-  transform: translateX(3px);
-}
+.buddy.listening .wave { width: 58px; height: 28px; opacity: 1; }
+.buddy.listening .dot { opacity: 0; transform: scale(0.4); }
 
-.buddy.flip.pointing .label {
-  transform: translateX(0);
-}
-
-/* Waiting for user interaction */
-.buddy.waiting .label {
-  border-color: #52525B;
-}
-
-.buddy.waiting svg {
-  animation: pulse 1.4s ease-in-out infinite;
-}
-
-/* Thinking indicator */
-.buddy.thinking::after {
+/* ---------- thinking: an arc turns around the dot ---------- */
+.buddy.thinking .dot::after {
   content: "";
-
   position: absolute;
-  top: -5px;
-  left: -5px;
-
-  width: 34px;
-  height: 34px;
-
+  inset: -7px;
   border-radius: 50%;
-  border: 1.5px solid #D4D4D8;
-  border-top-color: #2563EB;
-
-  animation: spin 900ms linear infinite;
-  pointer-events: none;
+  border: 2px solid rgba(16, 20, 19, 0.3);
+  border-top-color: var(--pointer);
+  animation: spin 0.9s linear infinite;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+/* ---------- speaking: the dot pulses ---------- */
+.buddy.speaking .dot { animation: speak 0.6s ease-in-out infinite; }
+
+/* ---------- acting (pointing): the dot becomes a cursor arrow ---------- */
+
+.arrow {
+  --tilt: -35deg; /* the classic cursor lean; use 0deg to point straight up */
+  position: absolute;
+  left: 4px; /* puts the triangle's tip exactly on the buddy's center */
+  top: 11.6px;
+  overflow: visible;
+  opacity: 0;
+  transform: rotate(var(--tilt)) scale(0.4);
+  transform-origin: 9px 1.4px; /* the tip, so it turns around the target */
+  transition: opacity var(--t-fast) ease, transform var(--t-base) var(--ease);
 }
 
-/* Reduced motion accessibility */
+.buddy.pointing .arrow { opacity: 1; transform: rotate(var(--tilt)) scale(1); }
+.buddy.pointing .dot { opacity: 0; transform: scale(0.3); }
+/* ---------- waiting for your click: an amber ring around the tip ---------- */
+.reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 2px solid var(--amber);
+  box-shadow: 0 0 0 1.5px var(--ring-dark), inset 0 0 0 1.5px var(--ring-dark);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--t-fast) ease, transform var(--t-base) var(--ease);
+}
+
+.reticle::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2px solid var(--amber);
+  animation: ping 1.4s ease-out infinite;
+}
+
+.buddy.waiting .reticle { opacity: 1; transform: scale(1); }
+
+/* ---------- completed and error: a short badge ---------- */
+.badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 1.5px var(--ring-dark), 0 0 0 3px var(--ring-light);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--t-fast) ease, transform var(--t-base) var(--ease);
+}
+.badge.ok { background: var(--sage); }
+.badge.bad { background: var(--red); }
+
+.buddy.done .badge.ok,
+.buddy.error .badge.bad { opacity: 1; transform: scale(1); }
+.buddy.done .dot,
+.buddy.error .dot { opacity: 0; transform: scale(0.4); }
+
+/* ---------- the label chip ---------- */
+.buddy .label {
+  position: absolute;
+  top: 18px;
+  left: 34px;
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font: 500 12px/1.4 var(--font);
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(16, 20, 19, 0.16);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity var(--t-fast) ease, transform var(--t-base) var(--ease);
+}
+
+.buddy.pointing .label { opacity: 1; transform: translateY(0); }
+.buddy.flip .label { left: auto; right: 34px; }
+
+/* ---------- animations ---------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes speak { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+@keyframes ping { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(1.5); opacity: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .buddy svg,
-  .buddy .label {
-    transition: none;
-  }
-
-  .buddy.listening svg,
-  .buddy.waiting svg,
-  .buddy.thinking::after {
-    animation-duration: 2s;
+  .buddy, .buddy *, .buddy *::after {
+    animation: none !important;
+    transition-duration: 1ms !important;
   }
 }
-.buddy .label,
-.wave {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.82));
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  box-shadow:
-    0 6px 20px rgba(15, 23, 42, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+
+/* ---------- drawings ---------- */
+.layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  filter: drop-shadow(0 1px 2px rgba(16, 20, 19, 0.55));
+}
+
+.under, .over {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1; /* hidden until the draw-in animation runs */
+  animation: draw 700ms var(--ease) forwards;
+}
+.under { stroke: rgba(255, 255, 255, 0.95); stroke-width: 7; }
+.over { stroke: var(--sage); stroke-width: 3.5; }
+
+.note {
+  position: fixed;
+  max-width: 280px;
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font: 500 13px/1.4 var(--font);
+  box-shadow: 0 2px 10px rgba(16, 20, 19, 0.16);
+  pointer-events: none;
+  animation: note-in 250ms ease both;
+}
+
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes note-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .under, .over { animation: none; stroke-dashoffset: 0; }
+  .note { animation: none; }
 }

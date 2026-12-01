@@ -1,0 +1,43 @@
+:root {
+  /* brand palette */
+  --forest-black: #101413;
+  --porcelain: #f6f7f5;
+  --graphite: #202724;
+  --mist: #dde4de;
+  --sage: #75b99a;
+  --deep-sage: #347b5a;
+  --amber: #d5a451;
+  --red: #d66f6f;
+
+  /* light theme */
+  --bg: var(--porcelain);
+  --surface: #ffffff;
+  --surface-2: var(--mist);
+  --ink: #17201c;
+  --muted: #5c6b63;
+  --line: #d3dcd5;
+  --accent: var(--deep-sage);
+  --on-accent: #ffffff;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  /* spacing (4px base), radii, motion */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --r-sm: 8px; --r-md: 12px; --r-lg: 14px;
+  --t-fast: 150ms; --t-base: 200ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --font: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root[data-theme="dark"] {
+  --bg: var(--forest-black);
+  --surface: var(--graphite);
+  --surface-2: #2a332f;
+  --ink: #e9efeb;
+  --muted: #9db0a6;
+  --line: #313d37;
+  --accent: var(--sage);
+  --on-accent: #101413;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] { color-scheme: light; }

@@ -140,3 +140,12 @@ pub fn clear() {
         p.queue.lock().unwrap().clear();
     }
 }
+
+
+/// How many milliseconds of audio are still waiting to be played.
+pub fn queued_ms() -> u64 {
+    match PLAYER.get() {
+        Some(Some(p)) => (p.queue.lock().unwrap().len() as u64 * 1000) / p.device_rate as u64,
+        _ => 0,
+    }
+}

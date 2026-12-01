@@ -10,6 +10,7 @@ import time
 import llm
 import stt
 import tts
+import random 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from contextlib import asynccontextmanager
 
@@ -174,7 +175,9 @@ async def run_turn(ws: WebSocket, turn: dict):
         task = {"goal": question, "steps": [], "t": time.time()}
         tasks[task_id] = task
 
-    # Kimi streams sentences; each one goes straight to text-to-speech
+    # Kimi streams sentences; each one goes straight to text-to-speech.
+    # Pointers and drawings travel through the SAME ordered queue as the audio,
+    # so they always arrive after the sentence that came before them.
     t0 = time.perf_counter()
     speech: asyncio.Queue = asyncio.Queue()
 
@@ -184,16 +187,20 @@ async def run_turn(ws: WebSocket, turn: dict):
             item = await speech.get()
             if item is None:
                 break
-            try:
-                pcm, rate = await item
-            except Exception as e:
-                log.error("tts failed: %s", e)
-                await send(ws, type="error", message=f"text-to-speech failed: {e}")
-                continue
-            if first:
-                log.info("first audio after %.2fs", time.perf_counter() - t0)
-                first = False
-            await send(ws, type="audio_chunk", pcm=base64.b64encode(pcm).decode(), rate=rate)
+            kind, payload = item
+            if kind == "audio":
+                try:
+                    pcm, rate = await payload
+                except Exception as e:
+                    log.error("tts failed: %s", e)
+                    await send(ws, type="error", message=f"text-to-speech failed: {e}")
+                    continue
+                if first:
+                    log.info("first audio after %.2fs", time.perf_counter() - t0)
+                    first = False
+                await send(ws, type="audio_chunk", pcm=base64.b64encode(pcm).decode(), rate=rate)
+            else:  # "event": a pointer or a drawing
+                await send(ws, **payload)
 
     speaker_task = asyncio.create_task(speaker())
     try:
@@ -201,25 +208,31 @@ async def run_turn(ws: WebSocket, turn: dict):
             if kind == "say":
                 log.info("say: %s", data)
                 await send(ws, type="say", text=data)
-                speech.put_nowait(asyncio.create_task(tts.synthesize(data)))
-            else:
+                speech.put_nowait(("audio", asyncio.create_task(tts.synthesize(data))))
+            elif kind == "point":
                 log.info("point: %s", data)
                 if data.get("wait"):
                     task["steps"].append(data["label"])
-                await send(ws, type="point", **data)
-    
+                speech.put_nowait(("event", {"type": "point", **data}))
+            else:
+                log.info("draw: %s", data)
+                speech.put_nowait(("event", {"type": "draw", **data}))
     except asyncio.CancelledError:
         speaker_task.cancel()
         raise
+    except Exception as e:
         log.exception("llm failed")
         await send(ws, type="error", message=str(e))
-
-
 
     speech.put_nowait(None)
     await speaker_task
     log.info("turn finished in %.2fs", time.perf_counter() - t0)
     await send(ws, type="done")
+
+
+
+
+
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):

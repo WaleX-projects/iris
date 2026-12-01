@@ -1,5 +1,10 @@
 import { lazy, Suspense } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import "@fontsource-variable/inter";
+import "./tokens.css";
+import { watchTheme } from "./theme";
+
+watchTheme();
 
 // loaded lazily so each window only gets its own CSS
 const Overlay = lazy(() => import("./Overlay"));

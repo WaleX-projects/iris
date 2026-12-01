@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { auth, store, syncPrefs, type Account, type Level, type Profile, type Style } from "./store";
+import { auth, store, syncPrefs, type Account, type Level, type Profile, type Style,type Settings } from "./store";
+import { House, User, Palette, ShieldCheck, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
+import { applyTheme } from "../theme";
 import "./desktop.css";
 
 type Screen = "welcome" | "signup" | "login" | "onboarding" | "app";
@@ -24,13 +26,7 @@ const STYLES: { id: Style; title: string; text: string }[] = [
   { id: "short", title: "Short and to the point", text: "One or two sentences at a time." },
   { id: "detailed", title: "Step by step", text: "A bit more explanation along the way." },
 ];
-const ACCENTS = [
-  { name: "Blue", value: "#3b82f6" },
-  { name: "Sky", value: "#0ea5e9" },
-  { name: "Teal", value: "#12a594" },
-  { name: "Rose", value: "#e8648b" },
-  { name: "Graphite", value: "#4b5563" },
-];
+
 const EXAMPLES: Record<string, string[]> = {
   Student: ["How do I add page numbers in Word?", "Where do I submit an assignment on my school portal?"],
   Developer: ["How do I create a new branch in GitHub?", "Where do I find my API keys in this dashboard?"],
@@ -51,7 +47,7 @@ export default function Desktop() {
   });
 
   useEffect(() => {
-    document.documentElement.style.setProperty("--accent", store.settings().accent);
+    
     void syncPrefs(); // hand the saved profile to the Rust side
   }, []);
 
@@ -362,12 +358,12 @@ function Shell(props: {
   onWipe: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("home");
-  const tabs: [Tab, string][] = [
-    ["home", "Home"],
-    ["profile", "Profile"],
-    ["appearance", "Appearance"],
-    ["privacy", "Privacy"],
-    ["account", "Account"],
+    const tabs: [Tab, string, LucideIcon][] = [
+    ["home", "Home", House],
+    ["profile", "Profile", User],
+    ["appearance", "Appearance", Palette],
+    ["privacy", "Privacy", ShieldCheck],
+    ["account", "Account", SettingsIcon],
   ];
 
   return (
@@ -376,9 +372,9 @@ function Shell(props: {
         <div className="brand">
           <span className="logo small" /> Iris
         </div>
-        {tabs.map(([id, name]) => (
+                {tabs.map(([id, name, Icon]) => (
           <button key={id} className={"nav" + (tab === id ? " on" : "")} onClick={() => setTab(id)}>
-            {name}
+            <Icon size={16} strokeWidth={1.75} /> {name}
           </button>
         ))}
       </nav>
@@ -410,11 +406,16 @@ function Home({ account, profile }: { account: Account | null; profile: Profile 
         </p>
       </div>
       <h3>Try asking</h3>
+      
       <ul className="examples">
         {examples.map((e) => (
           <li key={e}>“{e}”</li>
         ))}
       </ul>
+        <h3>Troubleshooting</h3>
+      <button className="btn ghost" onClick={() => invoke("calibrate")}>
+        Show drawing alignment test
+      </button>
     </>
   );
 }
@@ -454,26 +455,49 @@ function ProfileTab({ profile, onSave }: { profile: Profile | null; onSave: (p: 
 }
 
 function Appearance() {
-  const [accent, setAccent] = useState(store.settings().accent);
-  const pick = (value: string) => {
-    setAccent(value);
-    store.saveSettings({ accent: value });
-    document.documentElement.style.setProperty("--accent", value);
+  const [settings, setSettings] = useState(store.settings());
+
+  const save = (patch: Partial<Settings>) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    store.saveSettings(next);
+    applyTheme(); // the overlay window follows through the storage event
   };
+
+  const themes: { id: Settings["theme"]; title: string; text: string }[] = [
+    { id: "system", title: "Match my system", text: "Light or dark, like the rest of your computer." },
+    { id: "light", title: "Light", text: "Soft porcelain surfaces." },
+    { id: "dark", title: "Dark", text: "Deep forest surfaces." },
+  ];
+  const follows: { id: Settings["follow"]; title: string; text: string }[] = [
+    { id: "smooth", title: "Smooth", text: "Glides to your cursor, no bounce." },
+    { id: "floaty", title: "Floaty", text: "A slower, softer trail." },
+    { id: "locked", title: "Locked", text: "Stays right on your cursor." },
+    { id: "bouncy", title: "Bouncy", text: "Springs past and settles." },
+  ];
+
   return (
     <>
       <h1>Appearance</h1>
-      <p className="lede left">Pick the color of Iris on your screen.</p>
-      <div className="swatches">
-        {ACCENTS.map((a) => (
-          <button
-            key={a.value}
-            className={"swatch" + (accent === a.value ? " on" : "")}
-            style={{ background: a.value }}
-            title={a.name}
-            aria-label={a.name}
-            onClick={() => pick(a.value)}
-          />
+      <p className="lede left">Choose how Iris looks and moves.</p>
+
+      <h3>Theme</h3>
+      <div className="options">
+        {themes.map((c) => (
+          <button key={c.id} className={"option" + (settings.theme === c.id ? " on" : "")} onClick={() => save({ theme: c.id })}>
+            <b>{c.title}</b>
+            <span>{c.text}</span>
+          </button>
+        ))}
+      </div>
+
+      <h3>Cursor motion</h3>
+      <div className="options two">
+        {follows.map((c) => (
+          <button key={c.id} className={"option" + (settings.follow === c.id ? " on" : "")} onClick={() => save({ follow: c.id })}>
+            <b>{c.title}</b>
+            <span>{c.text}</span>
+          </button>
         ))}
       </div>
     </>

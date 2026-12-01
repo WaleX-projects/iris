@@ -23,7 +23,7 @@ struct CursorPos {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-            .invoke_handler(tauri::generate_handler![prefs::set_prefs, prefs::quit_app])
+            .invoke_handler(tauri::generate_handler![prefs::set_prefs, prefs::quit_app, net::calibrate])
             .setup(|app| {
                 if let Some(w) = app.get_webview_window("app") {
                     let w2 = w.clone();
