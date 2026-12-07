@@ -149,3 +149,19 @@ pub fn queued_ms() -> u64 {
         _ => 0,
     }
 }
+
+
+static OFFLINE_WAV: &[u8] = include_bytes!("../assets/offline.wav");
+static ERROR_WAV: &[u8] = include_bytes!("../assets/error.wav");
+
+/// Speak a pre-recorded error message (works with no network). Returns its length in milliseconds.
+pub fn say_error(offline: bool) -> u64 {
+    let wav = if offline { OFFLINE_WAV } else { ERROR_WAV };
+    if wav.len() <= 44 {
+        return 0;
+    }
+    let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]);
+    let pcm = &wav[44..];
+    push(pcm, rate);
+    (pcm.len() as u64 / 2) * 1000 / rate as u64
+}

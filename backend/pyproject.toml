@@ -10,7 +10,7 @@ dependencies = [
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "python-dotenv>=1.2.4",
-    "strands-agents>=1.67.0",
+    "strands-agents[web-fetch]>=1.67.0",
 ]
 
 [dependency-groups]

@@ -6,7 +6,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use crate::state::{self, Wait};
-
 const SERVER: &str = "ws://127.0.0.1:8000/ws";
 const AUDIO_PATH: &str = "/tmp/iris-audio.wav";
 const SHOT_PATH: &str = "/tmp/iris-shot.png";
@@ -18,23 +17,25 @@ pub fn send_turn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = voice_turn(&app).await {
             println!("net error: {e}");
+            let ms = crate::player::say_error(e.to_string() == "offline");
+            let _ = app.emit("speaking", ms);
             let _ = app.emit("turn-error", ());
         }
         let _ = app.emit("thinking-end", ());
     });
 }
 
-/// The user clicked a step we pointed at: send a fresh screenshot to continue the task.
 pub fn send_followup(app: AppHandle, label: String, fx: f64, fy: f64) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = followup_turn(&app, label, fx, fy).await {
             println!("net error: {e}");
+            let ms = crate::player::say_error(e.to_string() == "offline");
+            let _ = app.emit("speaking", ms);
             let _ = app.emit("turn-error", ());
         }
         let _ = app.emit("thinking-end", ());
     });
 }
-
 /// Shrink the screenshot to max 1280px and encode as JPEG.
 /// Returns (jpeg bytes, original width, original height).
 fn prepare_screenshot() -> Res<(Vec<u8>, u32, u32)> {
@@ -57,6 +58,7 @@ async fn voice_turn(app: &AppHandle) -> Res<()> {
     let turn = json!({
         "type": "turn",
         "task_id": tid,
+        "session_id": state::session_id(),
         "audio": B64.encode(&audio),
         "screenshot": B64.encode(&jpeg),
         "screen": { "w": sw, "h": sh },
@@ -79,6 +81,7 @@ async fn followup_turn(app: &AppHandle, label: String, fx: f64, fy: f64) -> Res<
     let turn = json!({
         "type": "turn",
         "task_id": tid,
+        "session_id": state::session_id(),
         "audio": "",
         "screenshot": B64.encode(&jpeg),
         "screen": { "w": sw, "h": sh },
@@ -120,7 +123,8 @@ fn to_window(app: &AppHandle, v: &Value, sw: u32, sh: u32) -> Res<Value> {
 /// Send one turn and handle everything the server sends back.
 async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> Res<()> {
     let turn_gen = state::bump();
-    let (ws, _) = connect_async(SERVER).await?;
+    
+    let (ws, _) = connect_async(SERVER).await.map_err(|_| "offline")?;
     let (mut tx, mut rx) = ws.split();
     tx.send(Message::Text(turn.to_string().into())).await?;
 

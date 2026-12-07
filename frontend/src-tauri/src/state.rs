@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 static GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Every new question, click and request bumps this number. A request whose number is out of date is stale.
@@ -43,4 +44,19 @@ pub fn set_wait(w: Wait) {
 
 pub fn take_wait() -> Option<Wait> {
     WAITING.lock().unwrap().take()
+}
+
+
+static SESSION: OnceLock<String> = OnceLock::new();
+
+/// One id per app launch, so the backend can keep the conversation's memory together.
+pub fn session_id() -> String {
+    SESSION
+        .get_or_init(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis().to_string())
+                .unwrap_or_default()
+        })
+        .clone()
 }

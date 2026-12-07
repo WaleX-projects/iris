@@ -3,6 +3,7 @@ from queue import SimpleQueue
 
 from dotenv import load_dotenv
 from strands import Agent, tool
+from strands.vended_tools import make_web_fetch
 import asyncio
 import io
 
@@ -37,6 +38,11 @@ Say your sentence first, then draw what you just described. \
 Draw at most four shapes per answer and keep notes under eight words. \
 All coordinates are fractions of the screenshot, just like point_at. \
 Use point_at when a single "click here" is enough.
+
+When a question is about a webpage and the screenshot does not show enough information to answer, \
+use the web_fetch tool to get more information from the page. Use the page URL only if it is visible \
+in the screenshot or the user has provided it. If you cannot determine the URL, ask the user to share it; \
+do not guess. Use information from the fetched page to answer the user's question.
 
 The screenshot has a faint magenta grid that Iris added to help you measure. \
 Labels run from 0.1 to 0.9 across the top and bottom and down both sides, with a fainter line every 0.05. \
@@ -135,10 +141,14 @@ def add_grid(jpeg: bytes) -> bytes:
 
 
 
+
+
+
 def make_agent(events: SimpleQueue, extra: str = "") -> Agent:
     # A fresh agent per turn keeps users from sharing history on the server.
     # The tools are created inside this function so they can drop events
     # into this turn's own queue, in the order the model calls them.
+
 
     @tool
     def point_at(x: float, y: float, label: str, more_steps: bool = False) -> str:
@@ -215,15 +225,17 @@ def make_agent(events: SimpleQueue, extra: str = "") -> Agent:
         events.put(("draw", {"op": "clear"}))
         return "Drawings cleared."
 
+
+    web_fetch = make_web_fetch(mode="markdown")
     return Agent(
         model=model,
         system_prompt=SYSTEM + extra,
-        tools=[point_at, draw_circle, draw_box, draw_arrow, write_note, clear_drawings],
+        tools=[point_at, draw_circle, draw_box, draw_arrow, write_note, clear_drawings, web_fetch],
         callback_handler=None,
     )
 
 
-async def stream_answer(question: str, screenshot: bytes, profile=None):
+async def stream_answer(question: str, screenshot: bytes, profile=None, history: str = ""):
     """Async generator yielding ("say", sentence), ("point", {...}) and ("draw", {...}) in order."""
     content = []
     if screenshot:
@@ -235,8 +247,7 @@ async def stream_answer(question: str, screenshot: bytes, profile=None):
         except Exception as e:
             print("grid failed, sending the plain screenshot:", e) # if the grid fails for any reason, send the plain screenshot
         content.append({"image": {"format": _image_format(screenshot), "source": {"bytes": screenshot}}})
-    content.append({"text": question})
-
+    content.append({"text": (history + "\n\n" if history else "") + question})
     events: SimpleQueue = SimpleQueue()
     agent = make_agent(events, profile_text(profile))
     buf = ""
