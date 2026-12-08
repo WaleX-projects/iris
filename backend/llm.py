@@ -10,6 +10,8 @@ import io
 from PIL import Image, ImageDraw, ImageFont
 import model_config
 
+from strands.types.content import SystemContentBlock
+
 load_dotenv()
 
 model = model_config._model()
@@ -225,6 +227,14 @@ def make_agent(events: SimpleQueue, extra: str = "") -> Agent:
         events.put(("draw", {"op": "clear"}))
         return "Drawings cleared."
 
+
+
+    system_content = [
+        SystemContentBlock(
+            text=f"{SYSTEM + extra}" 
+        ),
+        SystemContentBlock(cachePoint={"type": "default"})
+    ]
 
     web_fetch = make_web_fetch(mode="markdown")
     return Agent(

@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY_TTS", "")
 MODEL = os.getenv("TTS_MODEL", "canopylabs/orpheus-v1-english")
 VOICE = os.getenv("TTS_VOICE", "hannah")  # English voices: autumn, diana, hannah, austin, daniel, troy
 URL = "https://api.groq.com/openai/v1/audio/speech"

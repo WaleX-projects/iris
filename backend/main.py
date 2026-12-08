@@ -38,7 +38,7 @@ SESSION_TTL = 1800  # forget a conversation after 30 minutes idle
 MAX_TURNS = 6  # how many recent exchanges Iris remembers
 sessions: dict[str, dict] = {}
 
-
+ 
 def _prune_sessions():
     now = time.time()
     for k in [k for k, v in sessions.items() if now - v["t"] > SESSION_TTL]:
@@ -112,7 +112,13 @@ async def send_error_voice(ws: WebSocket, key: str):
     except Exception as e:
         log.error("could not speak the error message: %s", e)
 
-
+async def send_filler(ws: WebSocket):
+    try:
+        pcm, rate = await _filler_clip(random.choice(FILLERS))
+        await send(ws, type="audio_chunk", pcm=base64.b64encode(pcm).decode(), rate=rate)
+    except Exception as e:
+        log.error("filler failed: %s", e)
+       
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asyncio.create_task(warm_fillers())
