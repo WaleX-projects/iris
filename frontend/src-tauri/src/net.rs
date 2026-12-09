@@ -10,6 +10,9 @@ const SERVER: &str = "ws://127.0.0.1:8000/ws";
 const AUDIO_PATH: &str = "/tmp/iris-audio.wav";
 const SHOT_PATH: &str = "/tmp/iris-shot.png";
 
+/// How long after a sentence starts the pointer or drawing appears (milliseconds).
+const EVENT_OFFSET_MS: u64 = 250;
+
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// A normal voice turn: called when the recording has been saved.
@@ -129,6 +132,7 @@ async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> 
     tx.send(Message::Text(turn.to_string().into())).await?;
 
     let mut first = true;
+    let mut sent_ms: u64 = 0; // how much audio the current sentence has added so far
     while let Some(msg) = rx.next().await {
         let Message::Text(text) = msg? else { continue };
         if state::generation() != turn_gen {
@@ -150,7 +154,7 @@ async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> 
                 let payload = json!({ "x": w["x"], "y": w["y"], "label": label, "wait": wait });
 
                 // hold the pointer back until the audio queued before it has been spoken
-                let delay = crate::player::queued_ms();
+                let delay = crate::player::queued_ms().saturating_sub(sent_ms) + EVENT_OFFSET_MS;
                 let (app2, tid2) = (app.clone(), tid.clone());
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -165,7 +169,7 @@ async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> 
             }
             Some("draw") => {
                 let payload = to_window(app, &v, sw, sh)?;
-                let delay = crate::player::queued_ms();
+                let delay = crate::player::queued_ms().saturating_sub(sent_ms) + EVENT_OFFSET_MS;
                 let app2 = app.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -182,6 +186,10 @@ async fn stream(app: &AppHandle, turn: Value, sw: u32, sh: u32, tid: String) -> 
                 if let Some(b64) = v["pcm"].as_str() {
                     if let Ok(bytes) = B64.decode(b64) {
                         let ms = (bytes.len() as f64 / 2.0 / rate as f64 * 1000.0) as u64;
+                        if v["new"].as_bool().unwrap_or(false) {
+                            sent_ms = 0; // a new sentence starts here
+                        }
+                        sent_ms += ms;
                         let _ = app.emit("speaking", ms); // drives the dot's speaking pulse
                         crate::player::push(&bytes, rate);
                     }

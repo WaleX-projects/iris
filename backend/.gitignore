@@ -3,4 +3,4 @@ __pycache__/
 .env
 __pycache__/
 
-.filler_cache
+/.filler_cache/

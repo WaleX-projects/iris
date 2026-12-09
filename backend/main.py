@@ -250,19 +250,25 @@ async def run_turn(ws: WebSocket, turn: dict):
                 break
             kind, payload = item
             if kind == "audio":
-                try:
-                    pcm, rate = await payload
-                except Exception as e:
-                    log.error("tts failed: %s", e)
-                    tts_failed = True
-                    await send(ws, type="error", message=f"text-to-speech failed: {e}")
-                    continue
-                if first:
-                    log.info("first audio after %.2fs", time.perf_counter() - t0)
-                    first = False
-                await send(ws, type="audio_chunk", pcm=base64.b64encode(pcm).decode(), rate=rate)
+                chunks = payload  # a queue of audio chunks for one sentence
+                new = True  # marks the first chunk of the sentence
+                while True:
+                    item = await chunks.get()
+                    if item is None:
+                        break
+                    if isinstance(item, Exception):
+                        log.error("tts failed: %s", item)
+                        tts_failed = True
+                        await send(ws, type="error", message=f"text-to-speech failed: {item}")
+                        break
+                    if first:
+                        log.info("first audio after %.2fs", time.perf_counter() - t0)
+                        first = False
+                    await send(ws, type="audio_chunk", pcm=base64.b64encode(item).decode(), rate=tts.RATE, new=new)
+                    new = False
             else:  # "event": a pointer or a drawing
                 await send(ws, **payload)
+
 
     speaker_task = asyncio.create_task(speaker())
     said: list[str] = []
@@ -274,7 +280,7 @@ async def run_turn(ws: WebSocket, turn: dict):
                 log.info("say: %s", data)
                 said.append(data)
                 await send(ws, type="say", text=data)
-                speech.put_nowait(("audio", asyncio.create_task(tts.synthesize(data))))
+                speech.put_nowait(("audio", tts.stream(data)))
             elif kind == "point":
                 log.info("point: %s", data)
                 acts.append(f'you pointed at "{data["label"]}"')

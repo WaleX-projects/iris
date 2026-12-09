@@ -4,6 +4,11 @@ use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 type Queue = Arc<Mutex<VecDeque<f32>>>;
+struct Resampler {
+    phase: f64, // where the next chunk starts, in source samples
+    last: f32,  // the final sample of the previous chunk
+}
+static RS: Mutex<Resampler> = Mutex::new(Resampler { phase: 0.0, last: 0.0 });
 
 struct Player {
     queue: Queue,
@@ -106,6 +111,7 @@ where
 }
 
 /// Queue 16-bit mono PCM (any sample rate) for playback.
+/// Queue 16-bit mono PCM (any sample rate) for playback. Chunks join up with no gaps or clicks.
 pub fn push(pcm: &[u8], src_rate: u32) {
     let Some(p) = player() else { return };
 
@@ -117,28 +123,32 @@ pub fn push(pcm: &[u8], src_rate: u32) {
         return;
     }
 
-    // Resample to whatever rate your speakers run at (linear interpolation)
     let ratio = src_rate as f64 / p.device_rate as f64;
-    let out_len = (samples.len() as f64 / ratio) as usize;
-    let last = samples.len() - 1;
-    let mut out = Vec::with_capacity(out_len);
-    for i in 0..out_len {
-        let pos = i as f64 * ratio;
-        let idx = pos as usize;
-        let frac = (pos - idx as f64) as f32;
-        let a = samples[idx.min(last)];
-        let b = samples[(idx + 1).min(last)];
+    let n = samples.len() as f64;
+    let mut rs = RS.lock().unwrap();
+    let mut pos = rs.phase;
+    let mut out = Vec::with_capacity((n / ratio) as usize + 2);
+    while pos < n - 1.0 {
+        let i = pos.floor() as i64;
+        let frac = (pos - i as f64) as f32;
+        let a = if i < 0 { rs.last } else { samples[i as usize] };
+        let b = samples[(i + 1) as usize];
         out.push(a + (b - a) * frac);
+        pos += ratio;
     }
+    rs.phase = pos - n;
+    rs.last = samples[samples.len() - 1];
+    drop(rs);
 
     p.queue.lock().unwrap().extend(out);
 }
-
 /// Stop speaking right now.
 pub fn clear() {
     if let Some(Some(p)) = PLAYER.get() {
         p.queue.lock().unwrap().clear();
+        
     }
+    *RS.lock().unwrap() = Resampler { phase: 0.0, last: 0.0 };
 }
 
 

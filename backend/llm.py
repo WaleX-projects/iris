@@ -50,6 +50,7 @@ The screenshot has a faint magenta grid that Iris added to help you measure. \
 Labels run from 0.1 to 0.9 across the top and bottom and down both sides, with a fainter line every 0.05. \
 Read your coordinates from the grid: find the target's position between the lines. \
 Boxes should hug the target with a little padding. Never mention the grid and never draw it.
+First say the sentence that mentions the target, then call point_at right away.
 """
 
 LEVELS = {
